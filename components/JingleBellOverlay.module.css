@@ -335,7 +335,8 @@
   position: fixed;
   inset: 0;
   z-index: 32030;
-  pointer-events: none;
+  /* Transparent full-screen dismiss surface: a tap outside the card closes it. */
+  pointer-events: auto;
 }
 .chorusReplayButton {
   position: absolute;
@@ -543,3 +544,40 @@ body:has([role="dialog"]) [data-amj-completed-chorus] { display: none; }
   .chorusCompleteHeading { font-size: 16px; }
 }
 
+
+/* ===== FULL CHRISTMAS ENSEMBLE CHECKBOX ================================
+   Only appears inside the completed-song selector, never in the corner. */
+.completedInstrumentChoice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  background: rgba(245, 239, 255, 0.84);
+  border: 1px solid rgba(218, 204, 242, 0.95);
+  border-radius: 12px;
+  color: #70558e;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.completedInstrumentCheckbox {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: #9f79cd;
+}
+.completedInstrumentCheckbox:focus-visible {
+  outline: 2px solid #78c0ee;
+  outline-offset: 3px;
+}
+.completedInstrumentText {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  font: 600 10px/1.25 'Inconsolata', ui-monospace, monospace;
+}
+.completedInstrumentText strong {
+  font: 700 13px/1.1 'Unkempt', cursive;
+}
