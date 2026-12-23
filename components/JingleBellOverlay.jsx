@@ -640,6 +640,213 @@ function startHeldBellVoice(context, frequency, volume) {
   };
 }
 
+// ===== SONG-SPECIFIC CHRISTMAS ACCOMPANIMENT ===============================
+// Five DIFFERENT arrangements for the exact five-bell melody events already
+// used by the guided piano. Do not edit the existing lead notes, rhythms,
+// pitch selector, bell sample fallback, or Android-tested bell oscillator.
+// Each chord change is aligned to the actual musical bar/phrase; no generic
+// repeated four-chord backing and no fixed-pitch A6 'sleigh' oscillator that
+// clashes with C/F/G. Sparse Web Audio tones are scheduled in the EXISTING
+// 600 ms look-ahead audio loop, using the same clock as the bell melody.
+// Chord voicings deliberately include passing-note-friendly extensions to
+// harmonize the simplified five-note C-D-E-F-G carol adaptations.
+const HOLIDAY_HARMONY = {
+  C:      [48, 52, 55],     // C3 E3 G3
+  Cadd9:  [48, 52, 55, 62], // C3 E3 G3 D4
+  F:      [53, 57, 60],     // F3 A3 C4 (phone-audible bass)
+  Fmaj7:  [53, 57, 60, 64], // F3 A3 C4 E4; soft, not dissonant on E melody
+  G7:     [55, 59, 62, 65], // G3 B3 D4 F4
+  G7sus4: [55, 60, 62, 65], // G3 C4 D4 F4 (for simplified D-C phrases)
+  Dm7:    [50, 53, 57, 60], // D3 F3 A3 C4
+  Am7:    [45, 48, 52, 55], // A2 C3 E3 G3, bridge in Deck
+};
+
+// Chords are aligned BAR FOR BAR with the already-existing fixed-bell lead.
+// To resolve the final note naturally, the last Jingle / Tree bars change
+// from the dominant to C within the bar. All other bars have one chord.
+// Chord names are for THIS five-note adaptation, not a purported literal
+// transcription of an unrelated commercial recording.
+const HOLIDAY_BACKING_SCORES = {
+  jingle: {
+    beatsPerBar: 4, pickupBeats: 0,
+    label: 'Toy-piano chords, rounded bass and delicate sleigh chimes',
+    chords: [
+      'C', 'C', 'Cadd9', 'C', 'F', 'Fmaj7', 'Cadd9', 'G7',
+      'C', 'C', 'Cadd9', 'C', 'F', 'Fmaj7', 'G7',
+      [{ chord: 'G7', beats: 1 }, { chord: 'C', beats: 3 }],
+    ],
+  },
+  wishing: {
+    beatsPerBar: 3, pickupBeats: 0,
+    label: 'Bright plucked harp, a lively bass and gentle festive chimes',
+    chords: ['F', 'Dm7', 'G7', 'Fmaj7', 'C', 'Fmaj7', 'Cadd9', 'G7', 'C'],
+  },
+  silent: {
+    beatsPerBar: 3, pickupBeats: 0,
+    label: 'Slow, warm organ/strings and a soft bass (no sleigh bells)',
+    chords: [
+      'F', 'G7', 'F', 'G7', 'G7sus4', 'C', 'F', 'F',
+      'G7', 'C', 'F', 'G7', 'G7', 'C', 'F', 'G7',
+      'G7', 'G7sus4', 'Cadd9', 'Dm7', 'Cadd9', 'C',
+    ],
+  },
+  tree: {
+    beatsPerBar: 3, pickupBeats: 1,
+    label: 'Gentle music-box harp, waltz bass and soft strings',
+    chords: [
+      'Cadd9', 'C', 'Fmaj7', 'G7sus4',
+      'Cadd9', 'C', 'Fmaj7', 'G7sus4',
+      'C', 'G7', 'G7', 'Fmaj7',
+      'Cadd9', 'C', 'Fmaj7',
+      [{ chord: 'G7sus4', beats: 1 }, { chord: 'C', beats: 2 }],
+    ],
+  },
+  deck: {
+    beatsPerBar: 4, pickupBeats: 0,
+    label: 'Bright brass-like chords, marching bass and light chimes',
+    chords: [
+      // Familiar I-IV-V-I harmonic arc beneath the original A-A-B-A form.
+      // Sus4/added-9/maj7 voicings soften five-note melodic substitutions.
+      'C', 'Cadd9', 'Fmaj7',
+      [{ chord: 'G7sus4', beats: 2 }, { chord: 'C', beats: 2 }],
+      'C', 'Cadd9', 'Fmaj7',
+      [{ chord: 'G7sus4', beats: 2 }, { chord: 'C', beats: 2 }],
+      'G7', 'C', 'Am7', 'G7',
+      'C', 'Cadd9', 'Fmaj7',
+      [{ chord: 'G7sus4', beats: 2 }, { chord: 'C', beats: 2 }],
+    ],
+  },
+};
+
+function backingMidiHz(midi) {
+  return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
+// Voice envelopes reach zero before oscillator.stop(). No source needs an
+// AudioBuffer, AudioWorklet, ScriptProcessor, external recording or compressor.
+// This keeps the successful Android oscillator path completely intact.
+function scheduleHolidayTone(context, frequency, at, duration, level,
+                             wave = 'sine', attack = 0.012, release = 0.16) {
+  const t = Math.max(context.currentTime + 0.006, at);
+  const seconds = Math.max(0.06, duration);
+  const rise = Math.min(attack, seconds * 0.32);
+  const fall = Math.min(release, seconds * 0.58);
+  const peak = Math.min(0.07, Math.max(0.0002, level));
+  const oscillator = context.createOscillator();
+  const gain = context.createGain();
+  oscillator.type = wave;
+  oscillator.frequency.setValueAtTime(Math.max(28, frequency), t);
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.linearRampToValueAtTime(peak, t + rise);
+  gain.gain.setValueAtTime(peak, Math.max(t + rise, t + seconds - fall));
+  gain.gain.linearRampToValueAtTime(0, t + seconds);
+  oscillator.connect(gain);
+  gain.connect(context.destination);
+  oscillator.start(t);
+  oscillator.stop(t + seconds + 0.012);
+  oscillator.onended = () => {
+    try { oscillator.disconnect(); gain.disconnect(); } catch { /* done */ }
+  };
+}
+
+// Build events at true measure boundaries, including O Christmas Tree's
+// 1-beat pickup. Explicit intra-bar cadences never shift any bell melody.
+function buildHolidayBackingEvents(carolId, beatMs, totalMs) {
+  const score = HOLIDAY_BACKING_SCORES[carolId];
+  if (!score) return [];
+  const totalBeats = totalMs / beatMs;
+  const events = [];
+  let barStart = score.pickupBeats;
+  for (let bar = 0; bar < score.chords.length && barStart < totalBeats - 0.01; bar++) {
+    const measure = score.chords[bar];
+    const segments = typeof measure === 'string'
+      ? [{ chord: measure, beats: score.beatsPerBar }]
+      : measure;
+    let inBar = 0;
+    for (const segment of segments) {
+      const available = Math.min(segment.beats, totalBeats - barStart - inBar);
+      if (available < 0.01) break;
+      events.push({
+        at: (barStart + inBar) * beatMs,
+        beats: available,
+        chord: segment.chord,
+        bar,
+        inBar,
+        lastBar: bar === score.chords.length - 1,
+      });
+      inBar += segment.beats;
+    }
+    barStart += score.beatsPerBar;
+  }
+  return events;
+}
+
+function playHolidayBackingBar(context, event, at, beatMs, pitchRatio, carolId) {
+  const chord = HOLIDAY_HARMONY[event.chord];
+  if (!chord) return;
+  const mobile = isMobileBellDevice();
+  const beat = beatMs / 1000;
+  const duration = event.beats * beat;
+  const bass = backingMidiHz(chord[0]) * pitchRatio;
+  const root = backingMidiHz(chord[0] + 12) * pitchRatio;
+  const third = backingMidiHz(chord[1] + 12) * pitchRatio;
+  const fifth = backingMidiHz(chord[2] + 12) * pitchRatio;
+  const color = chord.length > 3 ? backingMidiHz(chord[3] + 12) * pitchRatio : fifth;
+  const softEnding = event.lastBar ? 0.78 : 1;
+
+  // Clip each articulation to the CURRENT chord segment. Especially on
+  // Jingle's last D->C, no old dominant-pad note lingers over the final C.
+  const tone = (hz, withinBeats, seconds, loudness, wave, attack, release) => {
+    const remaining = duration - withinBeats * beat;
+    if (remaining <= 0.07) return;
+    scheduleHolidayTone(context, hz, at + withinBeats * beat,
+      Math.min(seconds, remaining * 0.92), loudness * softEnding,
+      wave, attack, release);
+  };
+
+  if (carolId === 'jingle') {
+    // Classic upbeat toy piano: pulse bass and restrained keyboard plucks.
+    tone(bass, 0, Math.min(0.52, duration * 0.55), 0.042, 'sine', 0.014, 0.16);
+    tone(third, 0, 0.30, 0.026, 'triangle', 0.008, 0.16);
+    if (!mobile) tone(fifth, 0, 0.27, 0.011, 'sine', 0.009, 0.14);
+    if (event.beats > 2.2) tone(fifth, 2, 0.27, 0.023, 'triangle', 0.008, 0.16);
+    if (!event.lastBar) {
+      // A tiny on-key glint, not the old fixed A6 note.
+      tone(fifth * 2, mobile ? 2 : 1, 0.095, 0.007, 'sine', 0.004, 0.072);
+    }
+  } else if (carolId === 'wishing') {
+    // Cheerful 3/4: plucked 'harp' figures C-F-G-compatible in each bar.
+    tone(bass, 0, Math.min(0.54, duration * 0.47), 0.046, 'sine', 0.010, 0.17);
+    tone(root, 0, 0.25, 0.017, 'triangle', 0.005, 0.12);
+    if (event.beats > 1.15) tone(third, 1, 0.26, 0.027, 'sine', 0.005, 0.14);
+    if (event.beats > 2.15) tone(color, 2, 0.28, 0.025, 'sine', 0.005, 0.15);
+    if (!mobile && !event.lastBar && event.bar % 2 === 0) {
+      tone(fifth * 2, 2.5, 0.08, 0.006, 'sine', 0.004, 0.06);
+    }
+  } else if (carolId === 'silent') {
+    // Silent Night: legato organ-like sine + very soft string-like triangle,
+    // no rhythmic sleigh chime. Repeated notes breathe; no busy arpeggios.
+    tone(bass, 0, duration * 0.79, 0.027, 'sine', 0.08, 0.38);
+    tone(third, 0.04, duration * 0.83, 0.025, 'sine', 0.17, 0.37);
+    if (!mobile) tone(fifth, 0.08, duration * 0.80, 0.012, 'triangle', 0.23, 0.39);
+  } else if (carolId === 'tree') {
+    // O Christmas Tree: clear 1-2-3 waltz, music-box harp above a soft bass.
+    tone(bass, 0, Math.min(0.63, duration * 0.50), 0.037, 'sine', 0.020, 0.22);
+    tone(root, 0, 0.36, 0.013, 'sine', 0.008, 0.21);
+    if (event.beats > 1.15) tone(third, 1, 0.32, 0.022, 'sine', 0.007, 0.19);
+    if (event.beats > 2.15) tone(color, 2, 0.36, 0.020, 'sine', 0.007, 0.21);
+    if (!mobile) tone(fifth, 0.06, duration * 0.80, 0.011, 'triangle', 0.12, 0.28);
+  } else if (carolId === 'deck') {
+    // Deck the Halls: short, bright brass-like triangle chord stabs plus a
+    // measured bass march. No continuous high-pitched chimes on Android.
+    tone(bass, 0, 0.35, 0.049, 'triangle', 0.015, 0.13);
+    if (event.beats > 2.20) tone(bass * 1.5, 2, 0.30, 0.028, 'sine', 0.012, 0.11);
+    tone(third, 0, 0.23, 0.032, 'triangle', 0.025, 0.11);
+    if (!mobile) tone(fifth, 0, 0.23, 0.016, 'triangle', 0.024, 0.11);
+    if (event.beats > 2.22) tone(color, 2, 0.25, 0.026, 'triangle', 0.020, 0.12);
+  }
+}
+
 // Bright, quick crystalline overtones arrive WITH the final C note,
 // never after it. Scheduled through Web Audio for accurate timing on phones.
 // Four small sine tones keep this much lighter than loading a new sound file.
@@ -682,6 +889,7 @@ export default function JingleBellOverlay() {
   // Jingle Bells C5 piano. A manual key/octave choice persists across songs.
   const [pitchMode, setPitchMode] = useState('C');
   const [pitchOctave, setPitchOctave] = useState(5);
+  const [allInstruments, setAllInstruments] = useState(false); // Bells-only by default; full ensemble is opt-in.
   // The five-song chooser is a reward: it does not appear until Jingle Bells has
   // been completed. It's shown INSIDE the completion popup, never constantly.
   const [songSelectorUnlocked, setSongSelectorUnlocked] = useState(false);
@@ -689,6 +897,10 @@ export default function JingleBellOverlay() {
   const [heldBellIds, setHeldBellIds] = useState([]);
   const activeInputsRef = useRef(new Map());
   const [chorusPopup, setChorusPopup] = useState(null);
+  // The completing bell is pressed BEFORE the popup exists. On Android its
+  // later synthetic click may land on the newly mounted card/backdrop. Only
+  // accept clicks that began with a fresh pointerdown INSIDE the popup.
+  const popupPointerOriginRef = useRef(null);
   const [chorusPlaying, setChorusPlaying] = useState(false);
   const [autoplayGlowNote, setAutoplayGlowNote] = useState(null);
   const [autoplayStep, setAutoplayStep] = useState(0);
@@ -709,11 +921,19 @@ export default function JingleBellOverlay() {
       setHeldBellIds([]);
       melodyProgressRef.current = 0;
       setGuidedStep(0);
-      setChorusPopup(null);
       setAutoplayGlowNote(null);
       setAutoplayStep(0);
       selectedCarolRef.current = nextId;
       setSelectedCarolId(nextId);
+      // Selecting a different song is only a selection, NOT a dismissal.
+      // Keep the pitch/ensemble controls and Play button visible until the
+      // visitor explicitly plays, presses Continue, or taps outside.
+      setChorusPopup((previous) => previous ? {
+        ...previous,
+        carolId: nextId,
+        hasPlayed: false,
+        songChosen: true,
+      } : previous);
     }
   }
 
@@ -758,6 +978,7 @@ export default function JingleBellOverlay() {
     // Hide the song selector throughout automatic playback, then restore it
     // when the final note has rung out. Keep the same safe popup position.
     const completedPrompt = { ...chorusPopup };
+    popupPointerOriginRef.current = null;
     setChorusPopup(null);
     setChorusPlaying(true);
     const carolId = selectedCarolRef.current;
@@ -765,6 +986,7 @@ export default function JingleBellOverlay() {
     // Use the exact same manual pitch for all five guided songs and autoplay.
     // Freeze the pitch for this performance so the notes do not drift.
     const pitchRatio = Math.pow(2, semitonesForCarol(carolId, pitchMode, pitchOctave) / 12);
+    const useFullEnsemble = allInstruments; // Freeze the checked option for this performance.
     setAutoplayGlowNote(carol.autoplayNotes[0]);
     setAutoplayStep(0);
     const beatMs = 60000 / carol.bpm;
@@ -776,12 +998,18 @@ export default function JingleBellOverlay() {
       events.push({ name, index, at: elapsed, beats });
       elapsed += beats * beatMs;
     });
+    // Each carol now has a hand-aligned chord map and its own voicing pattern.
+    // All parts transpose with the selected pitch; unchecked still means the
+    // untouched, original crystal-bell-only automatic playback.
+    const backingEvents = useFullEnsemble
+      ? buildHolidayBackingEvents(carolId, beatMs, elapsed) : [];
 
     function startPlayback(audioContext) {
       if (!autoplayActiveRef.current) return;
       const hasWebAudio = audioContext?.state === 'running';
       const startAt = hasWebAudio ? audioContext.currentTime + 0.085 : null;
       let audioCursor = 0;
+      let backingCursor = 0;
       let schedulerId = null;
 
       const scheduleAudio = () => {
@@ -808,12 +1036,27 @@ export default function JingleBellOverlay() {
             }
           } catch { /* The guide continues even if a device rejects audio. */ }
         }
-        if (audioCursor === events.length && schedulerId) window.clearInterval(schedulerId);
+        // Share the original 600ms look-ahead scheduler; never queue an
+        // entire orchestration at once on Android. Original lead is unchanged.
+        while (backingCursor < backingEvents.length &&
+               startAt + backingEvents[backingCursor].at / 1000 <= horizon) {
+          const backingEvent = backingEvents[backingCursor++];
+          const backingAt = Math.max(audioContext.currentTime + 0.006,
+            startAt + backingEvent.at / 1000);
+          try {
+            playHolidayBackingBar(audioContext, backingEvent, backingAt,
+              beatMs, pitchRatio, carolId);
+          } catch { /* Accompaniment is optional; the lead bell keeps playing. */ }
+        }
+        if (audioCursor === events.length &&
+            backingCursor === backingEvents.length && schedulerId) {
+          window.clearInterval(schedulerId);
+        }
       };
 
       if (hasWebAudio) {
         scheduleAudio();
-        if (audioCursor < events.length) {
+        if (audioCursor < events.length || backingCursor < backingEvents.length) {
           schedulerId = window.setInterval(scheduleAudio, 100);
           autoplayTimersRef.current.push(schedulerId);
         }
@@ -857,11 +1100,13 @@ export default function JingleBellOverlay() {
         // The listener may choose another key and replay without repeating
         // the guided challenge (always one playback per deliberate press).
         setSongSelectorUnlocked(true);
+        popupPointerOriginRef.current = null;
         setChorusPopup({
           ...completedPrompt,
           id: ++nextBurstId.current,
           carolId,
           hasPlayed: true,
+          songChosen: false,
         });
       }, elapsed + 780);
     }
@@ -1107,9 +1352,10 @@ useEffect(() => {
       const promptPosition = findSafeChorusPrompt(
         bell.x, bell.top + bell.cord + bell.diameter * 1.25);
       const promptId = ++nextBurstId.current;
+      popupPointerOriginRef.current = null;
       setChorusPopup({ id: promptId, carolId: selectedCarolRef.current, ...promptPosition });
-      // Keep the completion choices available. They disappear when the
-      // visitor selects another song, presses Continue, or a new guide begins.
+      // Keep the completion choices available when another song is selected.
+      // They disappear only for autoplay, Continue, or an outside tap.
       // A hard 20-second timeout previously hid the song selector while the
       // 50-note chorus was playing, especially on mobile browsers.
     }
@@ -1147,6 +1393,9 @@ useEffect(() => {
   function onPointerDown(event) {
     // Multiple pointer IDs are essential for real five-finger phone chords.
     if (autoplayActiveRef.current || event.button > 0) return;
+    // Popup taps (including the backdrop) select/dismiss the popup, never ring
+    // a bell below it. The bell listeners run on document in capture phase.
+    if (event.target?.closest?.('[data-amj-completed-chorus]')) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     const x = event.clientX;
     const y = event.clientY;
@@ -1176,6 +1425,9 @@ useEffect(() => {
     if (!BELL_KEYBOARD_CHORDS_ENABLED || autoplayActiveRef.current ||
         event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.target?.closest?.('input,textarea,select,[contenteditable="true"],[role="dialog"]')) return;
+    // Do not trigger keyboard bells while the song chooser is visible.
+    const songChooser = document.querySelector('[data-amj-completed-chorus]');
+    if (songChooser && window.getComputedStyle(songChooser).display !== 'none') return;
     if (document.querySelector('[aria-modal="true"]')) return;
     // 1–7 are optional desktop piano keys: 1 = leftmost bell, 7 = rightmost.
     const match = /^(?:Digit|Numpad)([1-7])$/.exec(event.code || '');
@@ -1376,7 +1628,43 @@ useEffect(() => {
     {/* Pitch and song selection exist ONLY here after a completed guide.
         Hide both while a song autoplays, then restore both afterward. */}
     {typeof document !== 'undefined' && chorusPopup && createPortal(
-      <div className={styles.chorusReplayLayer} data-amj-completed-chorus="true">
+      <div
+        className={styles.chorusReplayLayer}
+        data-amj-completed-chorus="true"
+        onPointerDownCapture={(event) => {
+          // An intentional tap inside this popup must start here. The finger
+          // that completed the guide started on a bell underneath, so it
+          // cannot accidentally operate newly mounted popup controls.
+          popupPointerOriginRef.current = {
+            pointerId: event.pointerId,
+            target: event.target,
+          };
+        }}
+        onPointerCancelCapture={(event) => {
+          if (popupPointerOriginRef.current?.pointerId === event.pointerId) {
+            popupPointerOriginRef.current = null;
+          }
+        }}
+        onClickCapture={(event) => {
+          // Guard buttons AND the backdrop against a ghost click when the
+          // final bell press causes the popup to mount mid-gesture.
+          // detail===0 preserves keyboard and assistive-technology clicks.
+          if (event.detail > 0 && !popupPointerOriginRef.current) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
+        onClick={(event) => {
+          // Outside dismissal requires a NEW tap that actually began on this
+          // backdrop, not the release/click of the completing bell gesture.
+          const beganOutside = popupPointerOriginRef.current?.target === event.currentTarget;
+          if (event.target === event.currentTarget &&
+              (beganOutside || event.detail === 0)) {
+            setChorusPopup(null);
+          }
+          popupPointerOriginRef.current = null;
+        }}
+      >
         <div
           className={styles.chorusCompleteCard}
           style={{ left: chorusPopup.x, top: chorusPopup.y }}
@@ -1384,24 +1672,53 @@ useEffect(() => {
           aria-label="Completed Christmas chorus"
         >
           <div className={styles.chorusCompleteHeading}>
-            {chorusPopup.hasPlayed ? `${currentCarol.title} finished! ✨` : `${currentCarol.title}! ❄️`}
+            {chorusPopup.songChosen
+              ? `♫ ${currentCarol.title} selected`
+              : chorusPopup.hasPlayed
+                ? `${currentCarol.title} finished! ✨`
+                : `${currentCarol.title}! ❄️`}
           </div>
           {chorusPopup.hasPlayed && (
             <div className={styles.chorusAutoplayFinished} role="status">
               ✓ Song finished. Choose another song or pitch to hear it again!
             </div>
           )}
+          <label className={styles.completedInstrumentChoice}>
+            <input
+              type="checkbox"
+              className={styles.completedInstrumentCheckbox}
+              checked={allInstruments}
+              onChange={(event) => setAllInstruments(event.target.checked)}
+              aria-label="All instruments during automatic playback"
+            />
+            <span className={styles.completedInstrumentText}>
+              <strong>🎻 All instruments</strong>
+              <span>{HOLIDAY_BACKING_SCORES[selectedCarolId].label}</span>
+            </span>
+          </label>
           <button
             type="button"
             className={styles.chorusReplayButton}
             onPointerDown={unlockAudioForGesture}
             onClick={playCompletedChorusOnce}
             disabled={chorusPlaying}
-            aria-label={`Play ${currentCarol.title} automatically at ${pitchMode}${pitchOctave}`}
+            aria-label={`Play ${currentCarol.title} automatically at ${pitchMode}${pitchOctave}${allInstruments ? ' with all instruments' : ' with solo bells'}`}
           >
             <span className={styles.chorusReplayHint}>
-              {chorusPopup.hasPlayed ? '▶ Replay at selected pitch' : '▶ Play the full chorus once'}
+              {chorusPopup.songChosen
+                ? '▶ Play selected song automatically'
+                : chorusPopup.hasPlayed
+                  ? '▶ Replay at selected pitch'
+                  : '▶ Play the full chorus once'}
             </span>
+          </button>
+          <button
+            type="button"
+            className={styles.chorusContinue}
+            disabled={chorusPlaying}
+            onClick={() => setChorusPopup(null)}
+          >
+            Continue playing
           </button>
           {songSelectorUnlocked && (
             <div className={styles.completedPitchControls} role="group" aria-label="Choose the piano pitch">
@@ -1459,26 +1776,15 @@ useEffect(() => {
                   className={`${styles.completedSongOption} ${selectedCarolId === id ? styles.completedSongSelected : ''}`}
                   aria-pressed={selectedCarolId === id}
                   disabled={chorusPlaying}
-                  onClick={() => {
-                    if (selectedCarolId === id) setChorusPopup(null);
-                    else selectCarol(id);
-                  }}
+                  onClick={() => selectCarol(id)}
                   title={carol.title}
-                  aria-label={`Start guided ${carol.title}`}
+                  aria-label={`Select ${carol.title} for automatic or guided playing`}
                 >
                   {carol.icon} {carol.shortTitle}
                 </button>
               ))}
             </div>
           )}
-          <button
-            type="button"
-            className={styles.chorusContinue}
-            disabled={chorusPlaying}
-            onClick={() => setChorusPopup(null)}
-          >
-            Continue playing
-          </button>
         </div>
       </div>,
       document.body,
