@@ -1,4 +1,7 @@
 import './globals.css';
+import SnowfallOverlay from '../components/SnowfallOverlay';
+import JingleBellOverlay from '../components/JingleBellOverlay';
+import SeasonalLayerPortal from '../components/SeasonalLayerPortal';
 
 export const metadata = {
   title: '𝗔𝗹𝗺𝗼𝘀𝘁 𝗺𝗮𝗱𝗲 𝗶𝗻 𝗝𝗮𝗽𝗮𝗻',
@@ -20,8 +23,6 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-
-
       <head>
         {/* Main loading popup cloud frame */}
         <link
@@ -31,7 +32,6 @@ export default function RootLayout({ children }) {
           type="image/png"
           fetchPriority="high"
         />
-
         {/* Floating ring popup cloud frame */}
         <link
           rel="preload"
@@ -41,8 +41,15 @@ export default function RootLayout({ children }) {
           fetchPriority="high"
         />
       </head>
-
-      <body>{children}</body>
+      <body>
+        {children}
+        {/* Tinsel and bells remain below interactive UI and popups. */}
+        <SeasonalLayerPortal>
+          <JingleBellOverlay />
+        </SeasonalLayerPortal>
+        {/* Snow alone is a truly top-level, click-through overlay. */}
+        <SnowfallOverlay />
+      </body>
     </html>
   );
 }
